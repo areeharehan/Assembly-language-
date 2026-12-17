@@ -1,0 +1,1083 @@
+[org 0x0100]
+jmp start
+
+; ==========================================
+; 1. DATA SECTION
+; ==========================================
+
+; Selected menu option:
+; 0 = Start Game
+; 1 = Instructions
+; 2 = Settings
+; 3 = Exit
+
+selected: db 0
+
+; Default theme colour: bright magenta
+theme: db 0x0D
+
+; Title and subtitle
+title: db 'MIDNIGHT MANSION', 0
+subtitle: db 'Escape before midnight!', 0
+
+; Mansion drawing
+house1: db '       /\       ', 0
+house2: db '  /\  /  \  /\  ', 0
+house3: db ' /  \/____\/  \ ', 0
+house4: db ' | []  []  [] | ', 0
+house5: db ' |     __     | ', 0
+house6: db ' |____|  |____| ', 0
+
+; Ghost drawing
+ghost1: db ' .---. ', 0
+ghost2: db '( o o )', 0
+ghost3: db '|  O  |', 0
+ghost4: db '~~~~~~~', 0
+
+; Decorative stars
+stars: db '*  .  *  .  *', 0
+
+; Menu options
+menu1: db '    START GAME    ', 0
+menu2: db '   INSTRUCTIONS   ', 0
+menu3: db '     SETTINGS     ', 0
+menu4: db '       EXIT       ', 0
+
+; Navigation messages
+controls: db 'UP/DOWN: Move   ENTER: Select', 0
+backmsg: db 'Press ESC to return', 0
+
+; Start Game messages
+loadingmsg: db 'Entering the mansion...', 0
+gametitle: db 'WELCOME TO THE MANSION', 0
+game1: db 'The door is locked!', 0
+game2: db 'Find the missing key...', 0
+
+; Door drawing
+door1: db '+------------+', 0
+door2: db '|            |', 0
+door3: db '|         O  |', 0
+
+; Instructions screen
+helptitle: db 'INSTRUCTIONS', 0
+help1: db 'You are trapped inside a haunted mansion.', 0
+help2: db 'Find the hidden key.', 0
+help3: db 'Avoid the wandering ghosts.', 0
+help4: db 'Escape before midnight!', 0
+
+; Settings screen
+settingtitle: db 'SETTINGS', 0
+purplemsg: db 'THEME: PURPLE', 0
+cyanmsg: db 'THEME: CYAN  ', 0
+togglemsg: db 'Press ENTER to change theme', 0
+
+; Exit screen
+exitmsg: db 'GOODBYE...', 0
+exitmsg2: db 'The ghosts will miss you!', 0
+exitwait: db 'Press any key to exit', 0
+
+
+; ==========================================
+; 2. CLEAR SCREEN
+; ==========================================
+
+clrscr:
+
+    ; Save registers
+    push ax
+    push es
+    push di
+    push cx
+
+    ; Access video memory
+    mov ax, 0xB800
+    mov es, ax
+
+    ; Start from first screen position
+    mov di, 0
+
+    ; 07 = light grey colour
+    ; 20 = ASCII code of space
+    mov ax, 0x0720
+
+    ; Screen contains 2000 character positions
+    mov cx, 2000
+
+clearloop:
+
+    ; Write blank space
+    mov word [es:di], ax
+
+    ; Move to next character position
+    add di, 2
+
+    loop clearloop
+
+    ; Restore registers
+    pop cx
+    pop di
+    pop es
+    pop ax
+
+    ret
+
+
+; ==========================================
+; 3. PRINT STRING
+; ==========================================
+; Parameters:
+; SI = address of string
+; DH = row number
+; DL = column number
+; BL = colour attribute
+; ==========================================
+
+printstr:
+
+    push ax
+    push cx
+    push si
+    push di
+    push es
+
+    ; Access video memory
+    mov ax, 0xB800
+    mov es, ax
+
+    ; Calculate video memory offset
+    ; Formula: (row * 80 + column) * 2
+
+    mov ax, 0
+    mov al, dh
+    mov cl, 80
+
+    mul cl              ; AX = row * 80
+
+    mov cx, 0
+    mov cl, dl
+
+    add ax, cx          ; Add column
+    shl ax, 1           ; Multiply by 2
+
+    mov di, ax          ; Final screen position
+
+    ; AH stores colour
+    mov ah, bl
+
+printloop:
+
+    ; Read one character from string
+    mov al, [si]
+
+    ; Stop when null terminator is found
+    cmp al, 0
+    je printdone
+
+    ; AH = colour, AL = character
+    mov word [es:di], ax
+
+    inc si              ; Next string character
+    add di, 2           ; Next screen position
+
+    jmp printloop
+
+printdone:
+
+    pop es
+    pop di
+    pop si
+    pop cx
+    pop ax
+
+    ret
+
+
+; ==========================================
+; 4. DELAY FUNCTION
+; ==========================================
+
+sleep:
+
+    push cx
+
+    ; Large loop creates a small delay
+    mov cx, 0xFFFF
+
+delay:
+
+    loop delay
+
+    pop cx
+
+    ret
+
+
+; ==========================================
+; 5. KEYBOARD INPUT
+; ==========================================
+
+HandleInput:
+
+    ; BIOS keyboard service
+    ; Wait until a key is pressed
+    mov ah, 0x00
+    int 0x16
+
+    ; AH contains scan code
+    ; AL contains ASCII code when applicable
+
+    ret
+
+
+; ==========================================
+; 6. WAIT FOR ESCAPE
+; ==========================================
+
+WaitForEscape:
+
+    call HandleInput
+
+    ; ASCII code of ESC = 1Bh
+    cmp al, 0x1B
+
+    ; Keep waiting if ESC was not pressed
+    jne WaitForEscape
+
+    ret
+
+
+; ==========================================
+; 7. DRAW BORDER
+; ==========================================
+
+DrawBorder:
+
+    push ax
+    push es
+    push di
+    push cx
+
+    mov ax, 0xB800
+    mov es, ax
+
+    ; AH = current theme colour
+    mov ah, [theme]
+
+    ; AL = horizontal line character
+    mov al, 0xCD
+
+    ; ---------- TOP BORDER ----------
+
+    mov di, 0
+    mov cx, 80
+
+topborder:
+
+    mov word [es:di], ax
+    add di, 2
+
+    loop topborder
+
+
+    ; ---------- BOTTOM BORDER ----------
+
+    ; Row 24, column 0
+    mov di, 3840
+    mov cx, 80
+
+bottomborder:
+
+    mov word [es:di], ax
+    add di, 2
+
+    loop bottomborder
+
+
+    ; ---------- LEFT BORDER ----------
+
+    ; Vertical line character
+    mov al, 0xBA
+
+    ; Row 1, column 0
+    mov di, 160
+    mov cx, 23
+
+leftborder:
+
+    mov word [es:di], ax
+
+    ; Move one complete row down
+    add di, 160
+
+    loop leftborder
+
+
+    ; ---------- RIGHT BORDER ----------
+
+    ; Row 1, column 79
+    mov di, 318
+    mov cx, 23
+
+rightborder:
+
+    mov word [es:di], ax
+    add di, 160
+
+    loop rightborder
+
+
+    ; ---------- FOUR CORNERS ----------
+
+    ; Top left
+    mov al, 0xC9
+    mov word [es:0], ax
+
+    ; Top right
+    mov al, 0xBB
+    mov word [es:158], ax
+
+    ; Bottom left
+    mov al, 0xC8
+    mov word [es:3840], ax
+
+    ; Bottom right
+    mov al, 0xBC
+    mov word [es:3998], ax
+
+    pop cx
+    pop di
+    pop es
+    pop ax
+
+    ret
+
+
+; ==========================================
+; 8. DRAW MANSION
+; ==========================================
+
+DrawMansion:
+
+    ; All mansion strings start at column 32
+    mov dl, 32
+
+    ; Use current theme colour
+    mov bl, [theme]
+
+    ; Print first line
+    mov dh, 2
+    mov si, house1
+    call printstr
+
+    ; Print second line
+    mov dh, 3
+    mov si, house2
+    call printstr
+
+    ; Print third line
+    mov dh, 4
+    mov si, house3
+    call printstr
+
+    ; Yellow colour for windows
+    mov bl, 0x0E
+
+    mov dh, 5
+    mov si, house4
+    call printstr
+
+    ; Return to theme colour
+    mov bl, [theme]
+
+    mov dh, 6
+    mov si, house5
+    call printstr
+
+    mov dh, 7
+    mov si, house6
+    call printstr
+
+    ret
+
+
+; ==========================================
+; 9. DRAW GHOST
+; ==========================================
+; DL = column of ghost
+; BL = colour of ghost
+; ==========================================
+
+DrawGhost:
+
+    mov dh, 13
+    mov si, ghost1
+    call printstr
+
+    mov dh, 14
+    mov si, ghost2
+    call printstr
+
+    mov dh, 15
+    mov si, ghost3
+    call printstr
+
+    mov dh, 16
+    mov si, ghost4
+    call printstr
+
+    ret
+
+
+; ==========================================
+; 10. DRAW MENU
+; ==========================================
+
+DrawMenu:
+
+    ; All menu options start at column 30
+    mov dl, 30
+
+
+    ; ---------- START GAME ----------
+
+    mov dh, 13
+    mov si, menu1
+
+    ; Normal colour = white
+    mov bl, 0x0F
+
+    ; Check if Start Game is selected
+    cmp byte [selected], 0
+    jne printmenu1
+
+    ; Selected colour = yellow on magenta
+    mov bl, 0x5E
+
+printmenu1:
+
+    call printstr
+
+
+    ; ---------- INSTRUCTIONS ----------
+
+    mov dh, 15
+    mov si, menu2
+    mov bl, 0x0F
+
+    cmp byte [selected], 1
+    jne printmenu2
+
+    mov bl, 0x5E
+
+printmenu2:
+
+    call printstr
+
+
+    ; ---------- SETTINGS ----------
+
+    mov dh, 17
+    mov si, menu3
+    mov bl, 0x0F
+
+    cmp byte [selected], 2
+    jne printmenu3
+
+    mov bl, 0x5E
+
+printmenu3:
+
+    call printstr
+
+
+    ; ---------- EXIT ----------
+
+    mov dh, 19
+    mov si, menu4
+    mov bl, 0x0F
+
+    cmp byte [selected], 3
+    jne printmenu4
+
+    mov bl, 0x5E
+
+printmenu4:
+
+    call printstr
+
+    ret
+
+
+; ==========================================
+; 11. DRAW COMPLETE MAIN SCREEN
+; ==========================================
+
+DrawMainScreen:
+
+    ; Clear previous screen
+    call clrscr
+
+    ; Draw border and mansion
+    call DrawBorder
+    call DrawMansion
+
+
+    ; ---------- GAME TITLE ----------
+
+    mov dh, 9
+    mov dl, 32
+    mov bl, [theme]
+    mov si, title
+    call printstr
+
+
+    ; ---------- SUBTITLE ----------
+
+    mov dh, 10
+    mov dl, 28
+    mov bl, 0x0E
+    mov si, subtitle
+    call printstr
+
+
+    ; ---------- LEFT STARS ----------
+
+    mov dh, 3
+    mov dl, 5
+    mov bl, 0x0E
+    mov si, stars
+    call printstr
+
+
+    ; ---------- RIGHT STARS ----------
+
+    mov dl, 60
+    call printstr
+
+
+    ; ---------- LEFT GHOST ----------
+
+    mov dl, 10
+    mov bl, 0x0B       ; Cyan
+    call DrawGhost
+
+
+    ; ---------- RIGHT GHOST ----------
+
+    mov dl, 63
+    mov bl, 0x0A       ; Green
+    call DrawGhost
+
+
+    ; ---------- MENU ----------
+
+    call DrawMenu
+
+
+    ; ---------- KEYBOARD CONTROLS ----------
+
+    mov dh, 22
+    mov dl, 25
+    mov bl, 0x0B
+    mov si, controls
+    call printstr
+
+    ret
+
+
+; ==========================================
+; 12. LOADING ANIMATION
+; ==========================================
+
+LoadingAnimation:
+
+    push ax
+    push es
+    push di
+    push cx
+
+    mov ax, 0xB800
+    mov es, ax
+
+    ; Row 12, column 25
+    ; (12 * 80 + 25) * 2 = 1970
+    mov di, 1970
+
+    ; 0A = green colour
+    ; DB = solid block character
+    mov ax, 0x0ADB
+
+    ; Print 30 green blocks
+    mov cx, 30
+
+loadingloop:
+
+    ; Print one block
+    mov word [es:di], ax
+
+    ; Move to next position
+    add di, 2
+
+    ; Delay before printing next block
+    call sleep
+    call sleep
+    call sleep
+
+    loop loadingloop
+
+    pop cx
+    pop di
+    pop es
+    pop ax
+
+    ret
+
+
+; ==========================================
+; 13. START GAME SCREEN
+; ==========================================
+
+StartGame:
+
+    call clrscr
+    call DrawBorder
+
+    ; Display loading message
+    mov dh, 9
+    mov dl, 28
+    mov bl, [theme]
+    mov si, loadingmsg
+    call printstr
+
+    ; Display loading bar
+    call LoadingAnimation
+
+    call sleep
+    call sleep
+
+    ; Clear screen after loading
+    call clrscr
+    call DrawBorder
+
+
+    ; ---------- GAME HEADING ----------
+
+    mov dh, 3
+    mov dl, 29
+    mov bl, [theme]
+    mov si, gametitle
+    call printstr
+
+
+    ; ---------- DRAW LOCKED DOOR ----------
+
+    mov dl, 33
+    mov bl, 0x06       ; Brown colour
+
+    mov dh, 6
+    mov si, door1
+    call printstr
+
+    mov dh, 7
+    mov si, door2
+    call printstr
+
+    mov dh, 8
+    mov si, door3
+    call printstr
+
+    mov dh, 9
+    mov si, door2
+    call printstr
+
+    mov dh, 10
+    mov si, door1
+    call printstr
+
+
+    ; ---------- GAME MESSAGES ----------
+
+    mov dh, 14
+    mov dl, 30
+    mov bl, 0x0C       ; Red
+    mov si, game1
+    call printstr
+
+    mov dh, 16
+    mov dl, 29
+    mov bl, 0x0E       ; Yellow
+    mov si, game2
+    call printstr
+
+
+    ; ---------- RETURN MESSAGE ----------
+
+    mov dh, 22
+    mov dl, 30
+    mov bl, 0x07
+    mov si, backmsg
+    call printstr
+
+    ; Wait until ESC is pressed
+    call WaitForEscape
+
+    ret
+
+
+; ==========================================
+; 14. INSTRUCTIONS SCREEN
+; ==========================================
+
+Instructions:
+
+    call clrscr
+    call DrawBorder
+
+    ; Print heading
+    mov dh, 3
+    mov dl, 34
+    mov bl, [theme]
+    mov si, helptitle
+    call printstr
+
+
+    ; ---------- GAME INSTRUCTIONS ----------
+
+    mov dl, 18
+    mov bl, 0x0B
+
+    mov dh, 7
+    mov si, help1
+    call printstr
+
+    mov dh, 9
+    mov si, help2
+    call printstr
+
+    mov dh, 11
+    mov si, help3
+    call printstr
+
+    mov dh, 13
+    mov bl, 0x0E
+    mov si, help4
+    call printstr
+
+
+    ; ---------- NAVIGATION CONTROLS ----------
+
+    mov dh, 18
+    mov dl, 25
+    mov bl, 0x0A
+    mov si, controls
+    call printstr
+
+
+    ; ---------- RETURN MESSAGE ----------
+
+    mov dh, 22
+    mov dl, 30
+    mov bl, 0x07
+    mov si, backmsg
+    call printstr
+
+    call WaitForEscape
+
+    ret
+
+
+; ==========================================
+; 15. SETTINGS SCREEN
+; ==========================================
+
+Settings:
+
+    call clrscr
+    call DrawBorder
+
+    ; Print heading
+    mov dh, 4
+    mov dl, 36
+    mov bl, [theme]
+    mov si, settingtitle
+    call printstr
+
+
+    ; ---------- CURRENT THEME ----------
+
+    mov dh, 10
+    mov dl, 33
+    mov bl, [theme]
+
+    ; Check if current theme is purple
+    cmp byte [theme], 0x0D
+    je showpurple
+
+    ; Otherwise display cyan
+    mov si, cyanmsg
+    jmp printtheme
+
+showpurple:
+
+    mov si, purplemsg
+
+printtheme:
+
+    call printstr
+
+
+    ; ---------- TOGGLE MESSAGE ----------
+
+    mov dh, 15
+    mov dl, 26
+    mov bl, 0x0E
+    mov si, togglemsg
+    call printstr
+
+
+    ; ---------- RETURN MESSAGE ----------
+
+    mov dh, 22
+    mov dl, 30
+    mov bl, 0x07
+    mov si, backmsg
+    call printstr
+
+
+    ; ---------- SETTINGS INPUT ----------
+
+settingsinput:
+
+    call HandleInput
+
+    ; ESC returns to main menu
+    cmp al, 0x1B
+    je settingsdone
+
+    ; ENTER changes colour theme
+    cmp al, 0x0D
+    je changetheme
+
+    ; Ignore other keys
+    jmp settingsinput
+
+
+    ; ---------- CHANGE THEME ----------
+
+changetheme:
+
+    ; Check if current theme is purple
+    cmp byte [theme], 0x0D
+    je setcyan
+
+    ; If cyan, change to purple
+    mov byte [theme], 0x0D
+
+    ; Redraw settings screen
+    jmp Settings
+
+setcyan:
+
+    ; Change theme to cyan
+    mov byte [theme], 0x0B
+
+    ; Redraw settings screen
+    jmp Settings
+
+settingsdone:
+
+    ret
+
+
+; ==========================================
+; 16. EXIT GAME
+; ==========================================
+
+ExitGame:
+
+    call clrscr
+    call DrawBorder
+
+    ; Goodbye message
+    mov dh, 10
+    mov dl, 35
+    mov bl, [theme]
+    mov si, exitmsg
+    call printstr
+
+    ; Second message
+    mov dh, 13
+    mov dl, 27
+    mov bl, 0x0B
+    mov si, exitmsg2
+    call printstr
+
+    ; Ask user to press a key
+    mov dh, 20
+    mov dl, 29
+    mov bl, 0x07
+    mov si, exitwait
+    call printstr
+
+    ; Wait for any key
+    call HandleInput
+
+    ; Clear screen before exiting
+    call clrscr
+
+    ; Terminate program
+    mov ax, 0x4C00
+    int 0x21
+
+
+; ==========================================
+; 17. MAIN PROGRAM
+; ==========================================
+
+start:
+
+    ; Display the complete main screen
+    call DrawMainScreen
+
+
+; ==========================================
+; 18. MAIN MENU LOOP
+; ==========================================
+
+menuloop:
+
+    ; Wait for user input
+    call HandleInput
+
+    ; UP arrow scan code = 48h
+    cmp ah, 0x48
+    je moveup
+
+    ; DOWN arrow scan code = 50h
+    cmp ah, 0x50
+    je movedown
+
+    ; ENTER ASCII code = 0Dh
+    cmp al, 0x0D
+    je selectoption
+
+    ; Ignore any other key
+    jmp menuloop
+
+
+; ==========================================
+; 19. MOVE SELECTION UP
+; ==========================================
+
+moveup:
+
+    ; Check if first option is selected
+    cmp byte [selected], 0
+    je wrapup
+
+    ; Move to previous option
+    dec byte [selected]
+
+    jmp redrawmenu
+
+wrapup:
+
+    ; Move from first option to last option
+    mov byte [selected], 3
+
+    jmp redrawmenu
+
+
+; ==========================================
+; 20. MOVE SELECTION DOWN
+; ==========================================
+
+movedown:
+
+    ; Check if last option is selected
+    cmp byte [selected], 3
+    je wrapdown
+
+    ; Move to next option
+    inc byte [selected]
+
+    jmp redrawmenu
+
+wrapdown:
+
+    ; Move from last option to first option
+    mov byte [selected], 0
+
+
+; ==========================================
+; 21. REDRAW MENU
+; ==========================================
+
+redrawmenu:
+
+    ; Redraw options with updated highlight
+    call DrawMenu
+
+    ; Wait for next keyboard input
+    jmp menuloop
+
+
+; ==========================================
+; 22. CHECK SELECTED OPTION
+; ==========================================
+
+selectoption:
+
+    ; Option 0 = Start Game
+    cmp byte [selected], 0
+    je startaction
+
+    ; Option 1 = Instructions
+    cmp byte [selected], 1
+    je helpaction
+
+    ; Option 2 = Settings
+    cmp byte [selected], 2
+    je settingsaction
+
+    ; Otherwise option 3 = Exit
+    jmp exitaction
+
+
+; ==========================================
+; 23. PERFORM SELECTED ACTION
+; ==========================================
+
+startaction:
+
+    call StartGame
+
+    ; Redraw main screen after returning
+    call DrawMainScreen
+
+    jmp menuloop
+
+
+helpaction:
+
+    call Instructions
+    call DrawMainScreen
+
+    jmp menuloop
+
+
+settingsaction:
+
+    call Settings
+    call DrawMainScreen
+
+    jmp menuloop
+
+
+exitaction:
+
+    call ExitGame
+
+; ==========================================
+; END OF PROGRAM
+; ==========================================
